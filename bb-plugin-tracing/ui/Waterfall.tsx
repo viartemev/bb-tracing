@@ -163,7 +163,7 @@ function Row({
         </span>
         <span className="relative ml-5 block h-1.5 rounded-full bg-muted">
           <span
-            className={`absolute inset-y-0 rounded-full ${running ? "animate-pulse" : ""}`}
+            className="absolute inset-y-0 rounded-full"
             style={{ left: `${left}%`, width: `${width}%`, background: failed ? "var(--destructive)" : meta.color }}
           />
         </span>

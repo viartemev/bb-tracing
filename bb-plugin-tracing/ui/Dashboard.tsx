@@ -34,8 +34,8 @@ const WINDOWS = [
 export function Dashboard() {
   const [hours, setHours] = useState<number>(24);
   const query = useRpcQuery({ contract: rpcContract, method: "overview", input: { windowHours: hours } });
-  const now = useNow(true, 30_000);
   const data = query.data;
+  const now = useNow(!!data?.recentTurns.length, 30_000);
 
   return (
     <div className="h-full overflow-y-auto p-4 md:p-5">
@@ -244,16 +244,16 @@ function TopSpans({ top }: { top: { kind: string; name: string; count: number; e
 function Resources({
   samples,
 }: {
-  samples: { at: string; rssMb: number; cpuPct: number; eventLoopMs: { p99: number }; activeTurns: number }[];
+  samples: { at: string; rssMb: number; cpuPct: number; eventLoopMs: { p99: number; samples?: number }; activeTurns: number }[];
 }) {
   const last = samples.at(-1);
   const rows = [
     { label: "Memory", value: last ? `${last.rssMb} MB` : "—", values: samples.map((s) => s.rssMb), color: "var(--timeline-accent)" },
     { label: "CPU", value: last ? `${last.cpuPct}%` : "—", values: samples.map((s) => s.cpuPct), color: "var(--success)" },
     {
-      label: "Event loop p99",
-      value: last ? `${last.eventLoopMs.p99} ms` : "—",
-      values: samples.map((s) => s.eventLoopMs.p99),
+      label: "Event loop p99 (sampled)",
+      value: last && last.eventLoopMs.samples !== 0 ? `${last.eventLoopMs.p99} ms` : "—",
+      values: samples.flatMap((s) => s.eventLoopMs.samples !== 0 ? [s.eventLoopMs.p99] : []),
       color: last && last.eventLoopMs.p99 > 100 ? "var(--destructive)" : "var(--warning)",
     },
   ];

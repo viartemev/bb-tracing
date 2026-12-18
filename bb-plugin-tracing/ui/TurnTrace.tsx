@@ -193,7 +193,7 @@ export function ThreadTraces({ threadId, initialTurnId }: { threadId: string; in
   const query = useRpcQuery({ contract: rpcContract, method: "threadTurns", input: { threadId } });
   const turns = query.data?.turns ?? [];
   const running = turns.some((t) => t.outcome === "running");
-  const now = useNow(running);
+  const now = useNow(!selected && running);
 
   if (selected) {
     return (
@@ -240,7 +240,7 @@ export function ThreadTraces({ threadId, initialTurnId }: { threadId: string; in
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                 <div
-                  className={`h-full rounded-full ${turn.outcome === "running" ? "animate-pulse" : ""}`}
+                  className="h-full rounded-full"
                   style={{
                     width: `${(duration / longest) * 100}%`,
                     background: isError(turn) ? "var(--destructive)" : "var(--timeline-accent)",

@@ -101,13 +101,25 @@ export function displayName(span: Span): string {
   return span.name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
 }
 
-/** Re-renders every `ms` while `active`, for live durations. */
+/** Re-renders every `ms` while active and visible, for live durations. */
 export function useNow(active: boolean, ms = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
-    const timer = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const tick = () => setNow(Date.now());
+    const sync = () => {
+      clearInterval(timer);
+      if (document.hidden) return;
+      tick();
+      timer = setInterval(tick, ms);
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      clearInterval(timer);
+    };
   }, [active, ms]);
   return now;
 }
@@ -117,15 +129,8 @@ export function liveDuration(span: Span, now: number): number {
   return span.outcome === "running" ? Math.max(span.durationMs, now - Date.parse(span.at)) : span.durationMs;
 }
 
-export function Dot({ color, pulse, className = "" }: { color: string; pulse?: boolean; className?: string }) {
-  return (
-    <span className={`relative inline-flex size-2 shrink-0 ${className}`}>
-      {pulse && (
-        <span className="absolute inline-flex size-full animate-ping rounded-full opacity-60" style={{ background: color }} />
-      )}
-      <span className="relative inline-flex size-2 rounded-full" style={{ background: color }} />
-    </span>
-  );
+export function Dot({ color, className = "" }: { color: string; className?: string }) {
+  return <span className={`inline-flex size-2 shrink-0 rounded-full ${className}`} style={{ background: color }} />;
 }
 
 export function OutcomePill({ outcome }: { outcome: string }) {
@@ -142,7 +147,7 @@ export function OutcomePill({ outcome }: { outcome: string }) {
       className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
       style={{ borderColor: `color-mix(in oklab, ${tone.color} 40%, transparent)`, color: tone.color }}
     >
-      <Dot color={tone.color} pulse={outcome === "running"} />
+      <Dot color={tone.color} />
       {tone.label}
     </span>
   );

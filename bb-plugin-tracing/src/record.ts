@@ -34,7 +34,7 @@ export interface ResourceSample {
   rssMb: number;
   heapUsedMb: number;
   cpuPct: number;
-  eventLoopMs: { p99: number; max: number };
+  eventLoopMs: { p99: number; max: number; samples?: number };
   activeTurns: number;
   openSpans: number;
 }

@@ -163,8 +163,10 @@ export function TraceViewer({
         left: pct(offset),
         width: `max(${minWidth}, ${pct(reached)})`,
         ...paint(span),
+        ...(span.outcome === "running" ? { outline: "1px solid var(--foreground)", outlineOffset: "-1px" } : {}),
       } as CSSProperties,
-      className: `absolute top-1/2 -translate-y-1/2 rounded-full ${height} ${span.outcome === "running" ? "animate-pulse" : ""}`,
+      className: `absolute top-1/2 -translate-y-1/2 rounded-full ${height}`,
+      running: span.outcome === "running",
       hidden: playhead !== null && offset > playhead,
     };
   };
@@ -303,7 +305,7 @@ export function TraceViewer({
                   return (
                     <span
                       key={i}
-                      title={`${CATEGORY[categoryOf(span)].label} · ${formatMs(b.duration)}`}
+                      title={`${CATEGORY[categoryOf(span)].label} · ${formatMs(b.duration)}${b.running ? " · running" : ""}`}
                       onMouseEnter={() => setHovered(key)}
                       onClick={() => {
                         setSelected(key);
@@ -311,7 +313,7 @@ export function TraceViewer({
                           ?.querySelector(`[data-step="${CSS.escape(key)}"]`)
                           ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
                       }}
-                      className={`absolute inset-y-0 cursor-pointer transition-opacity ${span.outcome === "running" ? "animate-pulse" : ""}`}
+                      className="absolute inset-y-0 cursor-pointer transition-opacity"
                       style={{
                         ...b.style,
                         opacity: focus === null || lit ? 1 : 0.28,

@@ -9,7 +9,8 @@
 //   queued messages).
 // A background service samples the server process once a minute.
 import { dirname, join } from "node:path";
-import { monitorEventLoopDelay } from "node:perf_hooks";
+import { setTimeout as sleep } from "node:timers/promises";
+import { loopWindow } from "./src/loop-window.ts";
 import {
   PluginCliError,
   cliCommand,
@@ -38,6 +39,7 @@ export { rpcContract };
 // bb caps one events.list page at 100 rows.
 const PAGE_SIZE = 100;
 const SAMPLE_INTERVAL_MS = 60_000;
+const IDLE_WINDOW_MS = 5_000;
 const MAX_TAIL = 1000;
 
 interface StoredThread {
@@ -70,8 +72,17 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
   let config = await settings.get();
+  const trackers = new Map<string, { tracker: ThreadTracker; cursor: number }>();
+  const loop = loopWindow();
+  const sampling = () => config.enabled && config.sampleResources;
+  let resourceSignal: AbortSignal | undefined;
+  function noteActivity() {
+    if (resourceSignal && !resourceSignal.aborted && sampling()) loop.start();
+  }
   settings.onChange((next) => {
     config = next;
+    if (!sampling()) loop.stop();
+    else if ([...trackers.values()].some((e) => e.tracker.activeTurn)) noteActivity();
   });
 
   // Trace files live next to the plugin's own data.db.
@@ -122,7 +133,6 @@ export default async function plugin(bb: BbPluginApi) {
 
   // ---- thread event log → spans ------------------------------------------
 
-  const trackers = new Map<string, { tracker: ThreadTracker; cursor: number }>();
   const chains = new Map<string, Promise<void>>();
   const pendingSeq = new Map<string, number>();
 
@@ -160,6 +170,7 @@ export default async function plugin(bb: BbPluginApi) {
         (event) => event.createdAt >= installedAt!,
       );
       for (const record of entry.tracker.consume(events)) emit(record);
+      if (entry.tracker.activeTurn) noteActivity();
       const last = rows.at(-1) as RawEvent | undefined;
       if (last) entry.cursor = last.seq;
       if (rows.length < PAGE_SIZE) break;
@@ -259,18 +270,22 @@ export default async function plugin(bb: BbPluginApi) {
 
   bb.background.service("resources", {
     async start(signal) {
-      const loop = monitorEventLoopDelay({ resolution: 20 });
-      loop.enable();
+      resourceSignal = signal;
       let lastCpu = process.cpuUsage();
       let lastAt = performance.now();
       try {
         while (!signal.aborted) {
-          await new Promise<void>((resolve) => {
-            const timer = setTimeout(resolve, SAMPLE_INTERVAL_MS);
-            signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
-          });
-          if (signal.aborted || !config.enabled || !config.sampleResources) {
-            loop.reset();
+          if ([...trackers.values()].some((e) => e.tracker.activeTurn)) noteActivity();
+          const lateStart = setTimeout(noteActivity, SAMPLE_INTERVAL_MS - IDLE_WINDOW_MS);
+          try {
+            await sleep(SAMPLE_INTERVAL_MS, undefined, { signal });
+          } finally {
+            clearTimeout(lateStart);
+          }
+          if (signal.aborted) break;
+          if (!sampling()) {
+            lastCpu = process.cpuUsage();
+            lastAt = performance.now();
             continue;
           }
           const cpu = process.cpuUsage(lastCpu);
@@ -282,10 +297,7 @@ export default async function plugin(bb: BbPluginApi) {
             rssMb: Math.round(memory.rss / 1048576),
             heapUsedMb: Math.round(memory.heapUsed / 1048576),
             cpuPct: Math.round(((cpu.user + cpu.system) / 1000 / (now - lastAt)) * 1000) / 10,
-            eventLoopMs: {
-              p99: Math.round(loop.percentile(99) / 1e6),
-              max: Math.round(loop.max / 1e6),
-            },
+            eventLoopMs: loop.take(trackerList.some((t) => t.activeTurn)),
             activeTurns: trackerList.filter((t) => t.activeTurn).length,
             openSpans: trackerList.reduce((sum, t) => sum + t.openSpans, 0),
           };
@@ -293,12 +305,14 @@ export default async function plugin(bb: BbPluginApi) {
           resources.push(sample);
           if (resources.length > 240) resources.splice(0, resources.length - 240);
           markDirty();
-          loop.reset();
           lastCpu = process.cpuUsage();
           lastAt = now;
         }
+      } catch (error) {
+        if (!signal.aborted || !(error instanceof Error && error.name === "AbortError")) throw error;
       } finally {
-        loop.disable();
+        resourceSignal = undefined;
+        loop.stop();
       }
     },
   });
@@ -641,14 +655,15 @@ export default async function plugin(bb: BbPluginApi) {
             return {
               exitCode: 0,
               stdout: table([
-                ["AT", "RSS", "HEAP", "CPU", "LOOP P99", "LOOP MAX", "TURNS", "OPEN"],
+                ["AT", "RSS", "HEAP", "CPU", "LOOP P99", "LOOP MAX", "SAMPLES", "TURNS", "OPEN"],
                 ...samples.map((s) => [
                   s.at,
                   `${s.rssMb}MB`,
                   `${s.heapUsedMb}MB`,
                   `${s.cpuPct}%`,
-                  `${s.eventLoopMs.p99}ms`,
-                  `${s.eventLoopMs.max}ms`,
+                  s.eventLoopMs.samples !== 0 ? `${s.eventLoopMs.p99}ms` : "—",
+                  s.eventLoopMs.samples !== 0 ? `${s.eventLoopMs.max}ms` : "—",
+                  String(s.eventLoopMs.samples ?? "—"),
                   String(s.activeTurns),
                   String(s.openSpans),
                 ]),

@@ -36,7 +36,7 @@ const sampleSchema = z.object({
   rssMb: z.number(),
   heapUsedMb: z.number(),
   cpuPct: z.number(),
-  eventLoopMs: z.object({ p99: z.number(), max: z.number() }),
+  eventLoopMs: z.object({ p99: z.number(), max: z.number(), samples: z.number().optional() }),
   activeTurns: z.number(),
   openSpans: z.number(),
 });
